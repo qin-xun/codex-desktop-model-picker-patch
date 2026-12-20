@@ -91,11 +91,17 @@ codex-desktop-model-picker-patch/
 
 [cc-switch](https://github.com/farion1231/cc-switch) 用来管理供应商配置。它通过改写 `~/.codex/config.toml` 切换供应商和模型，并生成模型目录文件 `~/.codex/cc-switch-model-catalog.json`，`config.toml` 里的 `model_catalog_json` 指向这个文件。
 
-本 Skill 修改的是应用包里的界面代码，不依赖 cc-switch，是否使用它都可以。使用 cc-switch 时需要注意三点：
+本 Skill 修改的是应用包里的界面代码，不依赖 cc-switch，是否使用它都可以。使用 cc-switch 时需要注意以下几点：
 
 - **手工修改的配置会被覆盖。** cc-switch 切换供应商时会按自己的模板重写整个 `config.toml`。要让设置保留，应修改 cc-switch 里的供应商配置。
 - **更新模型后要重启应用。** 模型目录文件只在 Codex 启动时读取。
 - **选择器里的模型数量取决于目录文件。** 使用本地目录文件时，界面目录会整体替换内置的模型列表。
+- **请求返回 401 `Consumer authentication failed` 时，问题在密钥，与补丁无关。** 供应商读取的密钥不是网关认的那一个。用 cc-switch 为这个供应商保存的每个密钥分别请求 `<base_url>/models`，找出被接受的那个，再把供应商配置里的 `env_key = "…"` 换成 `experimental_bearer_token = "<被接受的密钥>"`。`config.toml` 和 cc-switch 的模板都要改，然后重启应用。
+- **修改远程的模型配置后，必须重启客户端 Codex 在远程服务器上对应的进程，只重启客户端没有用。** 模型列表来自远程机器上的 `~/.codex`。客户端在远程服务器上维持一个常驻的后端进程（`codex app-server --listen unix://`），模型目录只在它启动时读取一次。关闭再打开客户端，这个进程仍在运行，远程项目下看到的还是旧的模型列表。让它重新读取配置有两种办法：
+  - 在客户端里对该主机执行“重启连接”。它重启的是服务器上的进程，不是客户端，并且会中断那台主机上正在运行的任务。
+  - 关闭客户端，在远程服务器上结束 `codex app-server --listen unix://` 这个进程（先确认它下面没有正在运行的任务），再打开客户端，它会自动重连并启动新的进程。
+
+  网页端（例如 codex-webui）在服务器上使用的是另一个进程（`codex app-server --stdio`），同样要单独重启。排查步骤见 [references/how-the-filter-works.md](references/how-the-filter-works.md) 的“远程主机上的后端进程”。
 
 打补丁之前先确认后端能列出模型。列不出来说明是配置问题，打补丁解决不了：
 

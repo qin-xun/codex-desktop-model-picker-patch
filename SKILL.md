@@ -136,8 +136,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$skill\uia_menu.ps1" -NameP
 - **每次重打都会生成新证书**（私钥在上次收尾时已删除），所以第 7 步之后同样要清理旧证书。私钥还在时会复用原来的证书，这时不需要管理员权限。
 - **cc-switch 会重写 `~/.codex/config.toml`。** 它按自己的供应商模板重写整个文件，手工加的 `requires_openai_auth = false`、`experimental_bearer_token` 等会被覆盖。要让设置持久，应改 cc-switch 里的供应商配置。它生成的模型列表文件 `cc-switch-model-catalog.json` 只在 Codex 启动时读取，更新模型后需要重启应用。
 - **应用左下角显示的供应商名称**来自 `config.toml` 里 `model_providers.<当前供应商>.name`，在 cc-switch 里给供应商改名字不会改变它。cc-switch 把要写入的配置模板保存在 `~/.cc-switch/cc-switch.db` 的 `providers.settings_config` 里，每次应用供应商时整份写入 `config.toml`。所以改名要两处一起改：`config.toml` 里的 `name`，以及数据库里这条供应商记录的模板，否则下次切换供应商就会被改回去。改完重启应用才会显示新名称。
+- **选择器里有模型，但发送请求报 `401 Unauthorized: Consumer authentication failed`。** 这是密钥的问题，和补丁无关：供应商读取的密钥不是网关认的那一个。先用 curl 带上每个候选密钥请求 `<base_url>/models`，找出被接受的那个。候选密钥有两个来源：`env_key` 指向的环境变量，以及 cc-switch 为这个供应商保存的记录（`providers.settings_config` 的 `auth` 部分）。然后让供应商配置直接使用被接受的密钥：把 `env_key = "…"` 这一行换成 `experimental_bearer_token = "<密钥>"`。Codex 先读 `env_key` 指向的环境变量，再读 `experimental_bearer_token`，所以 `env_key` 这一行必须去掉。`config.toml` 和 cc-switch 的模板都要改，改完重启应用。验证时在一个空目录里运行：
+
+  ```powershell
+  & "$res\codex.exe" exec --skip-git-repo-check "Reply with exactly: OK"
+  ```
 - **关闭应用前先确认没有进行中的任务。** 应用可能被关闭到托盘，窗口不见了但进程还在。看日志目录里最近几分钟有没有新的写入：只有 `refresh_remote_control_started` 之类的定时记录时可以放心重启。
-- **远程主机上的项目使用远程的配置。** 在远程 SSH 主机的项目里，模型列表来自那台机器上的 `~/.codex`，本机的配置和补丁不适用于它。
+- **修改远程的模型配置后，必须重启客户端 Codex 在远程服务器上对应的进程，只重启客户端没有用。** 在远程 SSH 主机的项目里，模型列表来自那台机器上的 `~/.codex`，本机的配置和补丁不适用于它。客户端会在远程服务器上启动一个常驻的后端进程（`codex app-server --listen unix://`），关闭或重启客户端都不会结束它，而模型目录和 `config.toml` 只在这个进程启动时读取一次。所以在远程改了配置之后，远程项目下看到的仍是旧列表，直到服务器上的这个进程重新启动。让它重新启动有两种办法：在客户端里对该主机执行“重启连接”，它重启的是服务器上的进程而不是客户端，并且会中断那台主机上正在运行的任务；或者关闭客户端，在远程服务器上结束这个常驻进程（先确认它下面没有正在运行的任务），再启动客户端，它会自动重连并启动新的后端。网页端（例如 codex-webui）在服务器上使用的是另一个进程，要单独重启。远程上的 `codex debug models` 能列出模型、客户端却看不到时，就是这个原因。排查步骤见 references/how-the-filter-works.md 的“远程主机上的后端进程”。
 
 ## 脚本
 
